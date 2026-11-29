@@ -2090,8 +2090,8 @@ def paying(key):
                 log.warning("lease %s not let go: %s", key.split(":")[0], type(e).__name__)
 
 
-def stored_to_autopilot(row):
-    """Database row -> the shape the interface already uses for renewals."""
+def stored_to_autopilot(row, owner):
+    """Database row -> the shape the interface already uses for renewals. renewal_list rows carry no owner."""
     row = with_details(row)
     return {
         "id": row["id"], "label": row.get("label") or "", "plate": row["plate"], "location": row["location"],
@@ -2103,7 +2103,7 @@ def stored_to_autopilot(row):
         "days": row.get("days") or None, "start": row.get("start") or None,
         "dateFrom": row.get("date_from") or None, "dateTo": row.get("date_to") or None,
         "locations": row.get("locations") or None, "cmis": bool(row.get("cmis_attested_at")),
-        "validate": validate_token(row["owner"], row["id"]) if row.get("last_error") == BANK_WAIT else None,
+        "validate": validate_token(owner, row["id"]) if row.get("last_error") == BANK_WAIT else None,
     }
 
 
@@ -3414,7 +3414,7 @@ def overview(pbb_session: str = Cookie(None)):
 
         def renewals():
             if HOSTED and not s.demo:
-                return [with_next_ticket(stored_to_autopilot(r)) for r in store("renewal_list", p_owner=owner_id(s.username))]
+                return [with_next_ticket(stored_to_autopilot(r, owner_id(s.username))) for r in store("renewal_list", p_owner=owner_id(s.username))]
             return [with_next_ticket(a) for a in s.autopilots.values()]
 
         # The reads go out together: the page waits for the slowest one, not for their sum. PayByPhone's three in one
@@ -4110,7 +4110,7 @@ def add_autopilot(body: Autopilot, pbb_session: str = Cookie(None)):
                 notify(details, "activated", expire=covered_until(active) if active else None, message=message,
                        next=schedule.next_ticket(rule, datetime.now(timezone.utc)) if rule else None)
             follow_renewals(s)
-            answer = with_next_ticket(stored_to_autopilot(stored))
+            answer = with_next_ticket(stored_to_autopilot(stored, owner_id(s.username)))
             record_activity("Ticket programmé" if days else "Renouvellement résident activé", s,
                          ["Véhicule %s***, zone %s." % (body.plate[:2], body.location)])
             if message:
@@ -5317,7 +5317,7 @@ def update_own_renewal(s, ap_id, patch):
     """Hosted: change one of the user's stored renewals; returns it in the interface's shape."""
     try:
         return stored_to_autopilot(store("renewal_update_owned", p_owner=owner_id(s.username), p_id=ap_id,
-                                         p_patch=patch))
+                                         p_patch=patch), owner_id(s.username))
     except requests.HTTPError as e:
         answer = getattr(e.response, "text", "") or ""
         if "P0002" in answer or getattr(e.response, "status_code", 0) == 404:  # not this user's, or gone
@@ -5374,7 +5374,7 @@ def resume_autopilot(ap_id: str, pbb_session: str = Cookie(None)):
                         process_renewal({**row, "owner": owner}, refresh_token=refresh,
                                         refused=bool(before.get("last_error")))
                 row = next((r for r in store("renewal_list", p_owner=owner) if r["id"] == ap_id), row)
-                result = with_next_ticket(stored_to_autopilot(row))
+                result = with_next_ticket(stored_to_autopilot(row, owner))
         return result
     ap = s.autopilots.get(ap_id)
     if not ap:
@@ -5520,7 +5520,7 @@ def take_now(ap_id: str, pbb_session: str = Cookie(None)):
             outcome = process_renewal({**row, "owner": owner_id(s.username)}, activating=True, first_now=True, session=s)
         if outcome == "partial":  # the page calls again for the rest; if it is closed, the scheduler goes on later
             guarded(hold)
-        ap = stored_to_autopilot(guarded(row_of) or row)
+        ap = stored_to_autopilot(guarded(row_of) or row, owner_id(s.username))
     else:
         ap = s.autopilots.get(ap_id)
         if not ap:

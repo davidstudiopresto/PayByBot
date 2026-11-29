@@ -712,3 +712,15 @@ class KeyChanged(Base):
 
     def test_nothing_to_do_without_an_old_key(self):
         self.assertFalse(web.sealed_with_old(web.encrypt_credential("t"), "credential"))
+
+
+class StoredRowWithoutOwner(Base):
+    """renewal_list rows carry no "owner": a renewal waiting for the bank broke the dashboard (KeyError: 'owner')."""
+
+    def test_the_validate_link_uses_the_given_owner(self):
+        row = {"id": "r1", "plate": "AB123CD", "location": "75005", "rate": "101", "duration": 1, "unit": "Days",
+               "payment_account_id": "c", "enabled": True, "last_error": web.BANK_WAIT}
+        with patch.object(web, "with_details", side_effect=lambda r: r):
+            ap = web.stored_to_autopilot(row, "o")
+        token = json.loads(web._fernet("validate").decrypt(ap["validate"].encode()))
+        self.assertEqual(token, {"o": "o", "i": "r1"})
