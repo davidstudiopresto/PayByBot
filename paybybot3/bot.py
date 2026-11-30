@@ -582,6 +582,11 @@ class Bot:
                     "paymentAccountId": paymentAccountId,
                 },
             }
+            # The card holder's device, as the official web app sends it: the bank's 3-D Secure uses it to let the
+            # payment through without asking. Only the holder's own device (seen on paybybot.fr), never made up.
+            device = getattr(self, "browser_details", None)
+            if device:
+                request["paymentMethod"]["paymentDetails"]["clientBrowserDetails"] = device
         variables = {"input": {"request": request}}
         return self._graphql(query, variables)["createJobV1"]["createJobResponse"][
             "jobId"

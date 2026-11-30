@@ -208,6 +208,18 @@ export const api = {
   sms: () => request<{ enabled: boolean | null }>('/api/sms'),
   setSms: (enabled: boolean) => post<{ enabled: boolean }>('/api/sms', { enabled }),
   requestAccess: (email: string, turnstile = '') => post<{ ok: boolean }>('/api/access', { email, turnstile }),
+  /** The device, as PayByPhone's web app reads it for the bank's 3-D Secure: sent with PayByBot's card payments. */
+  device: () =>
+    post<{ ok: boolean }>('/api/device', {
+      browserAcceptHeader: 'text/html',
+      browserColorDepth: window.screen.colorDepth,
+      browserJavaEnabled: false,
+      browserLanguage: navigator.language,
+      browserScreenHeight: window.screen.height,
+      browserScreenWidth: window.screen.width,
+      browserTimeZone: -new Date().getTimezoneOffset(),
+      browserUserAgent: navigator.userAgent,
+    }),
   me: () => request<Me>('/api/me').then((m) => ((signedIn = !!m?.username), m), (e) => ((signedIn = false), Promise.reject(e))),
   login: (
     username: string,

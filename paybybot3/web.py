@@ -822,6 +822,7 @@ def pay_and_confirm(session, location, rate, duration, unit, plate, paymentAccou
     """Pay, then poll the current sessions like the CLI does: success only once PayByPhone lists it."""
     log.info("pay: zone=%s rate=%s %s %s plate=%s demo=%s", location, rate, duration, unit, plate[:2] + "***",
              session.demo)
+    with_device(session)
     try:
         result = session.call("pay", durationQuantity=duration, durationTimeUnit=unit, licensePlate=plate,
                               locationId=location, ratePolicyId=rate, paymentAccountId=paymentAccountId)
@@ -1562,6 +1563,7 @@ def extend_and_confirm(session, ticket, row, card, attempts=10, delay=3):
     """Add the next week to the running ticket, then poll until PayByPhone shows its later end."""
     before = aware(ticket["expireTime"])
     log.info("renewal extend: zone=%s plate=%s", row["location"], row["plate"][:2] + "***")
+    with_device(session)
     result = session.call("extend", parkingSessionId=ticket["parkingSessionId"], durationQuantity=fmt_qty(row["duration"]),
                           durationTimeUnit=row["unit"], licensePlate=row["plate"], locationId=row["location"],
                           ratePolicyId=row["rate"], paymentAccountId=card)
@@ -1929,7 +1931,8 @@ def keep_paid(row, patch, now, until, cost):
 
 ACCOUNT_FIELDS = ("email", "first_name", "zone", "trial_start", "trial_kept", "plan", "stripe_customer", "stripe_subscription",
                   "weekly_cents", "price_zone", "billed_weekly_cents", "weeklies", "billed_weeklies", "monthlies", "billed_monthlies", "suv_plates", "zone_found",
-                  "vehicle_zones", "dunning", "trial_mailed", "check_mailed", "early_stops", "checkout_at", "chosen_plates", "email_keyed", "origin", "revoked")
+                  "vehicle_zones", "dunning", "trial_mailed", "check_mailed", "early_stops", "checkout_at", "chosen_plates", "email_keyed", "origin", "revoked",
+                  "device")
 TRIAL_DAYS = 30  # one free month for every new account, from the day the offer is chosen (never at sign-up)
 
 
@@ -4854,6 +4857,46 @@ def billing_card(pbb_session: str = Cookie(None)):
                        "flow_data[after_completion][type]": "redirect",
                        "flow_data[after_completion][redirect][return_url]": APP_URL.rstrip("/") + "/"})
     return {"url": portal["url"]}
+
+
+class Device(BaseModel):
+    """The card holder's device, as the official PayByPhone web app reads it for 3-D Secure (clientBrowserDetails)."""
+    browserAcceptHeader: str = Field(default="text/html", max_length=100)
+    browserColorDepth: int = Field(ge=1, le=64)
+    browserJavaEnabled: bool = False
+    browserLanguage: str = Field(max_length=35)
+    browserScreenHeight: int = Field(ge=1, le=20000)
+    browserScreenWidth: int = Field(ge=1, le=20000)
+    browserTimeZone: int = Field(ge=-840, le=840)  # minutes ahead of UTC (Paris: 60, or 120 in summer)
+    browserUserAgent: str = Field(max_length=500)
+
+
+@app.post("/api/device")
+def save_device(body: Device, pbb_session: str = Cookie(None)):
+    """Kept with the account, then sent with each card payment PayByBot makes: without it some banks ask the card
+    holder to validate every payment. Saved only when it changed."""
+    s = current(pbb_session)
+    device = body.model_dump()
+    if s.demo:
+        return {"ok": True}
+    guarded(lambda: load_account(s).get("device") == device or save_account(s, {"device": device}))
+    return {"ok": True}
+
+
+def with_device(session):
+    """Hands the holder's device to the bot before it pays. Never stops a payment: without it, paid as before."""
+    try:
+        session.bot.browser_details = device_of(session)
+    except Exception as e:
+        log.warning("pay: device not read: %s", str(e)[:200])
+
+
+def device_of(session):
+    """The device the account's holder last used on paybybot.fr, or None."""
+    if not HOSTED or session.demo:
+        return (getattr(session, "account", None) or {}).get("device")
+    owner = getattr(session, "owner", None) or owner_id(session.username)
+    return account_by_owner(owner).get("device")
 
 
 @app.put("/api/account")

@@ -194,6 +194,8 @@ export default function App() {
   // Signed in (not the demo): this device may sign in again later without an invitation link.
   useEffect(() => {
     if (me && !me.demo) markMember()
+    // The bank sees this device with each card payment PayByBot makes, as with the official app (fewer validations).
+    if (me && !me.demo) api.device().catch(() => {})
     if (me) consumeLinkCurtain() // signed in: signing out later shows the site, not the « parrainage » curtain again
   }, [me])
 
