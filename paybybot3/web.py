@@ -2573,29 +2573,43 @@ def bank_auto_form(html):
 
 def open_bank_page(page):
     """Opens the page of a payment waiting on the bank, as a browser would, so that the bank can alert its client's
-    phone. Validates nothing and states what it is (no invented browser data); logs what answered, never the content."""
+    phone. Validates nothing and states what it is (no invented browser data); logs what answered, never the content.
+    PayByPhone may give a link and a page: the link first, then the page's own form if the link sent none (it can
+    stop at a page needing JavaScript, which never asks the bank)."""
     html = base64.b64decode(page["html"]).decode("utf-8", "replace") if page.get("html") else ""
     form = bank_auto_form(html)
-    where, fields = page.get("url"), None
-    if not where and form:
-        where, fields = form
-    if not where:
+    log.info("bank page: link=%s page_form=%s", urlsplit(page.get("url") or "").hostname,
+             urlsplit(form[0]).hostname if form else None)  # hosts only, never the content
+    if not page.get("url") and not form:
         log.info("bank page: nothing to open by itself")
         return
     http = requests.Session()
     http.headers["User-Agent"] = "PayByBot"
+    sent = bool(page.get("url")) and follow_bank_page(http, page["url"], None)
+    if not sent and form:
+        if page.get("url"):
+            log.info("bank page: the link sent nothing, the page's form is sent")
+        follow_bank_page(http, *form)
+
+
+def follow_bank_page(http, where, fields):
+    """Opens a bank page (sends its form when there are fields), then the pages sending themselves after it, a few at
+    most. Whether a form was sent to the bank."""
+    sent = False
     for hop in range(BANK_HOPS):
         if urlsplit(where).scheme != "https":
             log.info("bank page %s: not https", hop)
-            return
+            return sent
         answer = (http.post(where, data=fields, timeout=BANK_TIMEOUT) if fields is not None
                   else http.get(where, timeout=BANK_TIMEOUT))
+        sent = sent or fields is not None
         log.info("bank page %s: host=%s status=%s script=%s", hop, urlsplit(answer.url).hostname, answer.status_code,
                  "<script" in answer.text.lower())
         form = bank_auto_form(answer.text)
         if not form:
-            return
+            return sent
         where, fields = urljoin(answer.url, form[0]), form[1]
+    return sent
 
 
 HIDDEN_LOOKS = 4

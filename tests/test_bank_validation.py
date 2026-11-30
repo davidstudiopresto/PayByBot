@@ -305,6 +305,21 @@ class ServerOpensBankPage(unittest.TestCase):
         self.assertEqual(http.post.call_args.args[0], "https://acs.bank.test/challenge")
         self.assertEqual(http.post.call_args.kwargs["data"], {"creq": "SECRET"})
 
+    def test_the_page_is_sent_when_the_link_stops_at_a_script(self):
+        # Seen on 28/11/2026: the link led to a page needing JavaScript (methodurl…), so the bank was never asked to
+        # alert its client; the page PayByPhone gave next to it holds the form that does.
+        script = MagicMock(url="https://methodurl.psp.test/x", status_code=200, text="<script>run()</script>")
+        end = MagicMock(url="https://acs.bank.test/end", status_code=200, text="<p>Attente</p>")
+        http = self.opened({"url": "https://methodurl.psp.test/x", "html": encoded(AUTO_FORM)}, script, end)
+        self.assertEqual(http.post.call_args.args[0], "https://acs.bank.test/challenge")
+        self.assertEqual(http.post.call_args.kwargs["data"], {"creq": "SECRET"})
+
+    def test_the_page_is_not_sent_twice_when_the_link_got_there(self):
+        first = MagicMock(url="https://acs.bank.test/a", status_code=200, text=AUTO_FORM)
+        last = MagicMock(url="https://acs.bank.test/end", status_code=200, text="<p>Attente</p>")
+        http = self.opened({"url": "https://acs.bank.test/x", "html": encoded(AUTO_FORM)}, first, last)
+        http.post.assert_called_once()
+
     def test_the_next_page_sending_itself_is_sent_too(self):
         first = MagicMock(url="https://acs.bank.test/a", status_code=200, text=AUTO_FORM)
         last = MagicMock(url="https://acs.bank.test/end", status_code=200, text="<p>Attente</p>")
