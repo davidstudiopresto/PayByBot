@@ -88,11 +88,17 @@ class Bot:
         # 429 (too many requests): PayByPhone did not process it, so it is sent again after a short wait, twice.
         # 401 on a kept access token (see web.bot_from_refresh): logged in again once (_reauth), then sent again.
         reauth = getattr(self, "_reauth", None)
+        # Paying for a client whose device is known: their browser and language, the ones in the device sent to the
+        # bank with their card (clientBrowserDetails), so the payment looks the same everywhere.
+        device = getattr(self, "browser_details", None) or {}
+        holder = {k: v for k, v in (("User-Agent", device.get("browserUserAgent")),
+                                    ("Accept-Language", device.get("browserLanguage"))) if v}
         for attempt in range(4):
             r = requests.post(
                 self.GRAPHQL_URL,
                 headers={
                     **self.base_headers,
+                    **holder,
                     "Accept": "application/json, text/plain, */*",
                     "Content-Type": "application/json",
                     # The web app signs requests (x-signature), but the API still accepts a plain Bearer token.

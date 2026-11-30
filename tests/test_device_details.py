@@ -1,4 +1,5 @@
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 from pydantic import ValidationError
@@ -36,6 +37,28 @@ class CardPayment(unittest.TestCase):
     def test_no_device_known_sends_none(self):
         details = job_request(Bot.__new__(Bot), {"amount": 9.5, "currency": "EUR"})["paymentMethod"]["paymentDetails"]
         self.assertNotIn("clientBrowserDetails", details)
+
+
+class SameBrowser(unittest.TestCase):
+    def sent_headers(self, bot):
+        answer = unittest.mock.MagicMock(status_code=200)
+        answer.json.return_value = {"data": {}}
+        with patch("paybybot3.bot.requests.post", return_value=answer) as post:
+            bot._graphql("query { x }")
+        return post.call_args.kwargs["headers"]
+
+    def test_requests_come_from_the_card_holders_browser(self):
+        bot = Bot.__new__(Bot)
+        bot.authorization = "Bearer t"
+        bot.browser_details = DEVICE
+        headers = self.sent_headers(bot)
+        self.assertEqual(headers["User-Agent"], DEVICE["browserUserAgent"])
+        self.assertEqual(headers["Accept-Language"], "fr-FR")
+
+    def test_no_device_known_keeps_the_usual_browser(self):
+        bot = Bot.__new__(Bot)
+        bot.authorization = "Bearer t"
+        self.assertEqual(self.sent_headers(bot)["User-Agent"], Bot.base_headers["User-Agent"])
 
 
 class SavedDevice(unittest.TestCase):
