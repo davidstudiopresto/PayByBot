@@ -558,7 +558,8 @@ class TwoDaysBefore(Base):
 
 class CardEnding(unittest.TestCase):
     def warn(self, month_end_days, warned=""):
-        end = datetime.now(timezone.utc) + timedelta(days=month_end_days)
+        # A card is valid until the last day of its month: « now » is that many days before it, whatever today is.
+        end = datetime(2027, 3, 31, 23, 59, tzinfo=timezone.utc)
         session = MagicMock()
         session.call.return_value = {"paymentCards": [{"cardType": "Visa", "maskedCardNumber": "**4242", "paymentAccountId": "c",
                                                        "expiryMonth": end.month, "expiryYear": end.year}]}
