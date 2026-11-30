@@ -256,6 +256,18 @@ class ScheduleTicket(unittest.TestCase):
         self.assertEqual((body.rate, body.duration, body.dateFrom, body.dateTo, body.days),
                          ("3", 2, "2026-12-01", "2026-12-03", list(range(7))))
 
+    def test_the_other_weight_is_never_taken_silently(self):
+        # Seen on 30/11/2026: « light » asked, « Véhicule lourd » quoted at 4,50 €.
+        rates = [{**r, "parkingNotAllowedReason": "NotAllowed"} if r["ratePolicyId"] == 2 else r for r in self.RATES]
+        with self.assertRaises(HTTPException) as refused:
+            connector.pick_rate(rates, "light")
+        self.assertIn("léger", refused.exception.detail)
+
+    def test_an_accent_written_otherwise_is_still_light(self):
+        rates = [{**r, "name": "Visiteur - Véhicule léger"} if r["ratePolicyId"] == 2 else r for r in self.RATES]
+        rates.reverse()  # heavy listed first: light must be found by its name, not by its place
+        self.assertEqual(connector.pick_rate(rates, "light")["ratePolicyId"], 2)
+
     def test_no_day_nothing_programmed(self):
         with self.assertRaises(HTTPException):
             self.schedule(days=[6])

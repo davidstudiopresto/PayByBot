@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import re
+import unicodedata
 import secrets
 import time
 from datetime import datetime, timezone
@@ -517,7 +518,16 @@ def pick_rate(found, kind):
     if not visitors:
         raise HTTPException(400, "PayByPhone ne vend aucun ticket visiteur pour ce véhicule dans cette zone. "
                                  "Vérifiez le numéro sur le panneau ou l'horodateur.")
-    weighed = [r for r in visitors if re.search(r"lourd" if kind == "heavy" else r"l[ée]ger", r.get("name") or "", re.I)]
+    def weight(r):  # PayByPhone may write « é » as « e » plus an accent: compared once composed
+        name = unicodedata.normalize("NFC", r.get("name") or "")
+        return "heavy" if re.search(r"lourd", name, re.I) else "light" if re.search(r"l[ée]ger", name, re.I) else None
+
+    weighed = [r for r in visitors if weight(r) == kind]
+    if not weighed and any(weight(r) for r in visitors):
+        # Never the other weight in its place: it costs more (lourd) or is not this vehicle's (léger).
+        raise HTTPException(400, "PayByPhone ne propose pas le tarif véhicule %s pour ce véhicule dans cette zone "
+                                 "(seulement : %s). Vérifiez le type du véhicule dans PayByPhone."
+                            % ("lourd" if kind == "heavy" else "léger", ", ".join(r.get("name") or "" for r in visitors)))
     return (weighed or visitors)[0]
 
 
